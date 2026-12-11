@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>LakeProbe — Offline Lakehouse & Parquet X-Ray</title>
+<style>
+  :root {
+    --bg: #090d16; --panel: #111827; --panel2: #0f172a; --border: #1f2937;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+    --good: #10b981; --warn: #f59e0b; --bad: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; background:var(--bg); color:var(--text); }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .topbar { display:flex; justify-content:space-between; align-items:center; padding:14px 24px; background:var(--panel); border-bottom:1px solid var(--border); }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; }
+  .pill { font-size:11px; padding:3px 8px; border-radius:999px; background:#0c4a6e; color:#7dd3fc; font-weight:600; }
+  .pill.pro { background:#064e3b; color:#6ee7b7; }
+  .pill.free { background:#334155; color:#cbd5e1; }
+  .btn { background:#1e293b; color:var(--text); border:1px solid #334155; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; }
+  .btn:hover { border-color:var(--accent); }
+  .btn-primary { background:#0284c7; border-color:#0284c7; color:#fff; }
+  .btn-primary:hover { background:#0369a1; }
+  .container { max-width:1200px; margin:0 auto; padding:22px 24px; }
+  .scanner-bar { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; margin-bottom:20px; }
+  .input-row { display:flex; gap:10px; }
+  input[type=text], textarea { flex:1; background:#020617; border:1px solid #334155; color:var(--text); padding:10px 12px; border-radius:8px; font-size:13px; font-family: ui-monospace, Menlo, monospace; }
+  .demo-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; font-size:12px; color:var(--muted); }
+  .demo-btn { background:#0f172a; border:1px solid #1e293b; color:#93c5fd; padding:5px 10px; border-radius:6px; cursor:pointer; font-size:12px; }
+  .demo-btn:hover { border-color:#38bdf8; color:#fff; }
+  .hero-grid { display:grid; grid-template-columns: 240px 1fr; gap:16px; margin-bottom:18px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+  .score-card { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .score-num { font-size:52px; font-weight:800; line-height:1; margin:8px 0 4px 0; }
+  .kpis { display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; }
+  .kpi { background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .kpi .lbl { font-size:11px; text-transform:uppercase; color:var(--muted); letter-spacing:0.04em; }
+  .kpi .val { font-size:21px; font-weight:700; margin-top:4px; }
+  .kpi .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .tabs { display:flex; gap:8px; border-bottom:1px solid var(--border); margin-bottom:16px; padding-bottom:10px; flex-wrap:wrap; }
+  .tab { background:transparent; border:1px solid transparent; color:var(--muted); padding:7px 13px; border-radius:8px; cursor:pointer; font-size:13px; font-weight:600; }
+  .tab.active { background:#1e293b; color:var(--accent); border-color:#334155; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  .bar-row { display:flex; align-items:center; gap:12px; margin-bottom:10px; font-size:13px; }
+  .bar-lbl { width:85px; color:#cbd5e1; }
+  .bar-track { flex:1; background:#1e293b; height:12px; border-radius:6px; overflow:hidden; }
+  .bar-fill { background:var(--accent); height:100%; transition:width .25s ease; }
+  .bar-val { width:80px; text-align:right; color:var(--muted); }
+  pre { background:#020617; border:1px solid #1e293b; padding:14px; border-radius:8px; overflow-x:auto; font-size:12px; color:#a7f3d0; }
+  .tag { display:inline-block; padding:2px 7px; border-radius:5px; font-size:11px; font-weight:600; }
+  .tag-bad { background:#450a0a; color:#fca5a5; }
+  .tag-good { background:#064e3b; color:#6ee7b7; }
+  .tag-warn { background:#451a03; color:#fcd34d; }
+  .empty { text-align:center; padding:60px 20px; color:var(--muted); }
+  .err { background:#450a0a; border:1px solid #991b1b; color:#fecaca; padding:12px 16px; border-radius:8px; margin-bottom:16px; display:none; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,0.7); display:none; align-items:center; justify-content:center; z-index:50; }
+  .modal { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:22px; width:480px; max-width:92vw; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <span>LakeProbe</span>
+      <span class="pill">100% Offline &bull; Zero Cloud Uploads</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span id="licPill" class="pill free">Checking license...</span>
+      <button class="btn" id="btnOpenLic">Activate License</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="scanner-bar">
+      <div class="input-row" style="align-items:center;flex-wrap:wrap;">
+        <input type="text" id="targetInput" placeholder="/path/to/table_or_warehouse, file.ducklake, s3://bucket/prefix, r2://..., gs://..." />
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap;cursor:pointer;" title="Read public s3:// or gs:// prefixes without AWS/GCP credentials">
+          <input type="checkbox" id="anonChk" /> Anonymous S3/GCS
+        </label>
+        <button class="btn btn-primary" id="btnScan">Run X-Ray</button>
+        <button class="btn" id="btnSweep">Sweep Warehouse</button>
+        <button class="btn" id="btnExportHtml" style="display:none;">Export HTML Report</button>
+      </div>
+      <div class="demo-row">
+        <span>Try broken lakehouse demo fixtures (Pro X-Ray unlocked on demos):</span>
+        <button class="demo-btn" data-demo="parquet">Partitioned Parquet (Schema Drift + Small Files)</button>
+        <button class="demo-btn" data-demo="iceberg">Apache Iceberg (Snapshots + Orphans)</button>
+        <button class="demo-btn" data-demo="delta">Delta Lake (Tombstones + Orphans)</button>
+        <button class="demo-btn" data-demo="ducklake">DuckLake v1.1 (Deletes + Orphans)</button>
+        <button class="demo-btn" id="btnSweepDemos" style="border-color:#0284c7;color:#38bdf8;font-weight:700;">Sweep All 4 Demos</button>
+      </div>
+    </div>
+
+    <div id="errBox" class="err"></div>
+    <div id="liteBanner" style="display:none;background:#0c4a6e;border:1px solid #0284c7;color:#e0f2fe;padding:11px 16px;border-radius:8px;margin-bottom:16px;font-size:13px;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"></div>
+
+    <div id="emptyState" class="card empty">
+      <h2 style="margin-top:0;color:var(--text);">Point LakeProbe at any Parquet, Iceberg, Delta, or DuckLake table (or parent warehouse)</h2>
+      <p>Scans Parquet footers &amp; lakehouse manifests locally (or read-only <code>s3://</code>, <code>r2://</code>, <code>gs://</code>) in milliseconds without loading rows into RAM.</p>
+    </div>
+
+    <div id="sweepWrap" style="display:none;">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+          <div>
+            <span class="pill">WAREHOUSE SWEEP</span>
+            <h2 style="margin:6px 0 2px 0;font-size:20px;" id="sweepTitle">Warehouse Scorecard</h2>
+            <div id="sweepSub" style="font-size:12px;color:var(--muted);"></div>
+          </div>
+          <div class="kpis" id="sweepKpis" style="min-width:520px;"></div>
+        </div>
+        <table>
+          <thead><tr><th>Table</th><th>Format</th><th>Score</th><th>Files</th><th>Drift</th><th>Orphans</th><th>Reclaimable</th><th></th></tr></thead>
+          <tbody id="sweepRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div id="resultsWrap" style="display:none;">
+      <div class="hero-grid">
+        <div class="card score-card" style="margin-bottom:0;">
+          <span id="fmtBadge" class="pill">FORMAT</span>
+          <div id="scoreVal" class="score-num">--</div>
+          <div id="gradeLbl" style="font-weight:700;font-size:13px;">--</div>
+          <div id="scanTimeLbl" style="font-size:11px;color:var(--muted);margin-top:6px;">--</div>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <div class="kpis" id="kpiGrid"></div>
+          <div id="penaltiesBox" style="margin-top:14px;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="tabs">
+          <button class="tab active" data-tab="overview">Overview &amp; Size Skew</button>
+          <button class="tab" data-tab="drift">Schema-Drift Matrix</button>
+          <button class="tab" data-tab="snapshots">Snapshots &amp; Delete-Amp</button>
+          <button class="tab" data-tab="orphans">Orphan &amp; Stale Files</button>
+          <button class="tab" data-tab="fixes">Fix Commands</button>
+        </div>
+        <div id="tabBody"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="licModal">
+    <div class="modal">
+      <h3 style="margin-top:0;">Activate Offline Ed25519 License Key</h3>
+      <p style="font-size:13px;color:var(--muted);">Paste your <code>LP1.&lt;payload&gt;.&lt;sig&gt;</code> key. Verified 100% locally via embedded Ed25519 public key—zero network calls.</p>
+      <textarea id="licInput" rows="3" style="width:100%;margin-bottom:12px;" placeholder="LP1...."></textarea>
+      <div id="licErr" style="color:#fca5a5;font-size:12px;margin-bottom:10px;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn" id="btnCloseLic">Cancel</button>
+        <button class="btn btn-primary" id="btnSaveLic">Verify &amp; Save</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+let currentScan = null;
+let currentSweep = null;
+let currentMode = 'scan';
+let currentTab = 'overview';
+let currentIsDemo = false;
+let demoMap = null;
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function refreshStatus() {
+  const res = await fetch('/api/status');
+  const data = await res.json();
+  const pill = document.getElementById('licPill');
+  if (data.license.is_pro) {
+    pill.textContent = `PRO (${data.license.tier.toUpperCase()} • ${data.license.seats} seats)`;
+    pill.className = 'pill pro';
+  } else {
+    pill.textContent = 'Free Lite (25-file limit)';
+    pill.className = 'pill free';
+  }
+}
+
+function showError(msg) {
+  const b = document.getElementById('errBox');
+  b.textContent = msg;
+  b.style.display = msg ? 'block' : 'none';
+}
+
+async function runSweep(path, isDemo=false) {
+  showError('');
+  currentIsDemo = isDemo;
+  const res = await fetch('/api/sweep', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({path, pro_demo: isDemo, anonymous: document.getElementById('anonChk').checked})
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showError(data.detail || 'Warehouse sweep failed');
+    return;
+  }
+  renderSweep(data, isDemo);
+}
+
+function renderSweep(sw, isDemo) {
+  currentSweep = sw;
+  currentMode = 'sweep';
+  document.getElementById('emptyState').style.display = 'none';
+  document.getElementById('resultsWrap').style.display = 'none';
+  const expBtn = document.getElementById('btnExportHtml');
+  expBtn.style.display = 'inline-block';
+  expBtn.textContent = sw.pro_mode ? 'Export Warehouse HTML' : 'Export Warehouse HTML (Pro)';
+  document.getElementById('sweepWrap').style.display = 'block';
+  document.getElementById('sweepTitle').textContent = `Warehouse Scorecard (${sw.table_count} tables)`;
+  document.getElementById('sweepSub').textContent = `${sw.target} • swept in ${sw.sweep_duration_ms} ms • click any table to inspect its full X-Ray`;
+  document.getElementById('sweepKpis').innerHTML = `
+    <div class="kpi"><div class="lbl">Tables</div><div class="val">${sw.table_count}</div><div class="sub">${sw.error_count} errors</div></div>
+    <div class="kpi"><div class="lbl">Min Score</div><div class="val">${sw.min_health_score}/100</div><div class="sub">Worst table</div></div>
+    <div class="kpi"><div class="lbl">Avg Score</div><div class="val">${sw.avg_health_score}/100</div><div class="sub">Across warehouse</div></div>
+    <div class="kpi"><div class="lbl">Reclaimable</div><div class="val">${esc(sw.total_reclaimable_human)}</div><div class="sub">~$${sw.total_estimated_monthly_waste_usd}/mo</div></div>
+  `;
+  const rowsHtml = sw.tables.map((t, idx) => {
+    const pq = t.parquet;
+    const orphans = (t.lakehouse && t.lakehouse.unreferenced_orphan_files ? t.lakehouse.unreferenced_orphan_files.length : 0);
+    const badgeCls = t.health_score >= 85 ? 'tag-good' : t.health_score >= 65 ? 'tag-warn' : 'tag-bad';
+    return `<tr style="cursor:pointer;" data-sweep-idx="${idx}">
+      <td><code>${esc(t.table_name)}</code></td>
+      <td>${esc(t.format.toUpperCase())}</td>
+      <td><span class="tag ${badgeCls}">${t.health_score}/100</span></td>
+      <td>${pq.scanned_files}/${pq.total_discovered_files}</td>
+      <td>${pq.drifting_files.length}</td>
+      <td>${orphans}</td>
+      <td>${esc(t.reclaimable_human)}</td>
+      <td><button class="btn" style="padding:4px 10px;font-size:12px;">Inspect &rarr;</button></td>
+    </tr>`;
+  }).join('');
+  const tbody = document.getElementById('sweepRows');
+  tbody.innerHTML = rowsHtml;
+  tbody.querySelectorAll('tr').forEach(tr => {
+    tr.addEventListener('click', () => {
+      const tbl = sw.tables[Number(tr.dataset.sweepIdx)];
+      document.getElementById('targetInput').value = tbl.target;
+      runScan(tbl.target, isDemo);
+    });
+  });
+}
+
+async function runScan(path, isDemo=false) {
+  showError('');
+  currentIsDemo = isDemo;
+  document.getElementById('sweepWrap').style.display = 'none';
+  document.getElementById('fmtBadge').textContent = 'SCANNING...';
+  document.getElementById('scoreVal').textContent = '--';
+  const res = await fetch('/api/scan', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({path, pro_demo: isDemo, anonymous: document.getElementById('anonChk').checked})
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    showError(data.detail || 'Scan failed');
+    return;
+  }
+  currentScan = data;
+  renderScan();
+}
+
+function renderScan() {
+  currentMode = 'scan';
+  const d = currentScan;
+  document.getElementById('emptyState').style.display = 'none';
+  document.getElementById('resultsWrap').style.display = 'block';
+  const expBtn = document.getElementById('btnExportHtml');
+  expBtn.style.display = 'inline-block';
+  expBtn.textContent = d.pro_mode ? 'Export HTML Report' : 'Export HTML Report (Pro)';
+
+  document.getElementById('fmtBadge').textContent = d.format.toUpperCase();
+  const sc = d.health_score;
+  const scCol = sc >= 85 ? 'var(--good)' : sc >= 65 ? 'var(--warn)' : 'var(--bad)';
+  const scEl = document.getElementById('scoreVal');
+  scEl.textContent = sc;
+  scEl.style.color = scCol;
+  const grEl = document.getElementById('gradeLbl');
+  grEl.textContent = `${d.health_grade} (${sc}/100)`;
+  grEl.style.color = scCol;
+  const tmEl = document.getElementById('scanTimeLbl');
+  tmEl.textContent = d.scan_duration_ms != null ? `Scanned in ${d.scan_duration_ms} ms` : '';
+
+  const pq = d.parquet;
+  const lh = d.lakehouse || {};
+  const orphans = (lh.unreferenced_orphan_files || []).length;
+  const amp = lh.read_amplification_factor ? `${lh.read_amplification_factor}x` : '1.0x';
+
+  document.getElementById('kpiGrid').innerHTML = `
+    <div class="kpi"><div class="lbl">Scanned Files</div><div class="val">${pq.scanned_files} / ${pq.total_discovered_files}</div><div class="sub">${pq.truncated_by_free_limit ? 'Free 25-file cap hit' : 'Full table scanned'}</div></div>
+    <div class="kpi"><div class="lbl">Size &amp; Rows</div><div class="val">${esc(pq.total_human)}</div><div class="sub">${pq.total_rows.toLocaleString()} rows &bull; ${pq.compression_ratio}x comp</div></div>
+    <div class="kpi"><div class="lbl">Small Files (&lt;16MB)</div><div class="val">${pq.small_file_pct}%</div><div class="sub">${pq.small_files_count} small &bull; Read Amp ${amp}</div></div>
+    <div class="kpi"><div class="lbl">Reclaimable Waste</div><div class="val">${esc(d.reclaimable_human)}</div><div class="sub">${orphans} orphan(s) &bull; ~$${d.estimated_monthly_waste_usd}/mo</div></div>
+  `;
+
+  const liteBanner = document.getElementById('liteBanner');
+  if (pq.truncated_by_free_limit) {
+    liteBanner.innerHTML = `<span><strong>Free Lite 25-file cap reached:</strong> scanned ${pq.scanned_files} of ${pq.total_discovered_files} files. Unlock unlimited files, read-only S3/R2/GCS &amp; HTML reports ($59 one-time, 100% offline).</span><span style="display:flex;gap:8px;"><a href="https://lakeprobe.dev/#pricing" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none;">Get Pro Key ($59)</a><button class="btn" onclick="document.getElementById('licModal').style.display='flex'">Activate Key</button></span>`;
+    liteBanner.style.display = 'flex';
+  } else {
+    liteBanner.style.display = 'none';
+  }
+
+  if (d.penalties.length) {
+    document.getElementById('penaltiesBox').innerHTML = d.penalties.map(p =>
+      `<div style="font-size:12px;margin-top:5px;"><span class="tag tag-bad">${p.points}</span> <strong>${esc(p.category)}:</strong> <span style="color:var(--muted)">${esc(p.detail)}</span></div>`
+    ).join('');
+  } else {
+    document.getElementById('penaltiesBox').innerHTML = `<div style="font-size:12px;color:var(--good)">No health deductions detected.</div>`;
+  }
+  renderTab();
+}
+
+function renderTab() {
+  if (!currentScan) return;
+  const d = currentScan;
+  const pq = d.parquet;
+  const lh = d.lakehouse || {};
+  const body = document.getElementById('tabBody');
+
+  if (currentTab === 'overview') {
+    const buckets = pq.size_buckets;
+    const maxB = Math.max(1, ...Object.values(buckets));
+    const bars = Object.entries(buckets).map(([k, v]) =>
+      `<div class="bar-row"><span class="bar-lbl">${esc(k)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.round(v/maxB*100)}%"></div></div><span class="bar-val">${v} files</span></div>`
+    ).join('');
+    const rg = pq.row_group_stats;
+    const codecs = Object.entries(pq.codecs).map(([k,v]) => `${esc(k)} (${v})`).join(', ') || 'None';
+    const fileRows = pq.files.slice(0, 40).map(f =>
+      `<tr><td><code>${esc(f.file)}</code></td><td>${esc(f.size_human)}</td><td>${f.num_rows.toLocaleString()}</td><td>${f.num_row_groups}</td><td>${esc(f.codecs.join(', '))}</td></tr>`
+    ).join('');
+    body.innerHTML = `
+      <h3 style="margin-top:0">File Size Distribution</h3>${bars}
+      <p style="font-size:13px;color:var(--muted)"><strong>Row Groups:</strong> ${rg.total_row_groups} total (${rg.tiny_row_groups_lt_50k} tiny &lt;50K rows) &bull; min ${rg.min_rows.toLocaleString()} / median ${rg.median_rows.toLocaleString()} / max ${rg.max_rows.toLocaleString()} rows &bull; <strong>Codecs:</strong> ${codecs}</p>
+      <table><thead><tr><th>File</th><th>Size</th><th>Rows</th><th>Row Groups</th><th>Codecs</th></tr></thead><tbody>${fileRows}</tbody></table>
+    `;
+  } else if (currentTab === 'drift') {
+    const mat = pq.column_matrix.map(c =>
+      `<tr><td><code>${esc(c.column)}</code></td><td><code>${esc(c.baseline_type)}</code></td><td>${c.present_in_files}/${pq.scanned_files}</td><td>${c.type_variants.map(v => `${esc(v.type)} (${v.count})`).join(', ')}</td><td>${c.has_drift ? '<span class="tag tag-bad">DRIFT</span>' : '<span class="tag tag-good">OK</span>'}</td></tr>`
+    ).join('');
+    const drifts = pq.drifting_files.map(df =>
+      `<tr><td><code>${esc(df.file)}</code></td><td>${esc(df.added_columns.join(', ') || '—')}</td><td>${esc(df.missing_columns.join(', ') || '—')}</td><td>${esc(df.type_mismatches.map(m => `${m.column}: ${m.expected} -> ${m.actual}`).join('; ') || '—')}</td></tr>`
+    ).join('') || '<tr><td colspan="4">Zero schema drift across scanned files.</td></tr>';
+    body.innerHTML = `
+      <h3 style="margin-top:0">Union Column Matrix (${pq.schema_variants_count} schema variant(s))</h3>
+      <table><thead><tr><th>Column</th><th>Baseline Type</th><th>Presence</th><th>Observed Variants</th><th>Status</th></tr></thead><tbody>${mat}</tbody></table>
+      <h3 style="margin-top:20px">Drifting Files (${pq.drifting_files.length})</h3>
+      <table><thead><tr><th>File</th><th>Added</th><th>Missing</th><th>Type Mismatches</th></tr></thead><tbody>${drifts}</tbody></table>
+    `;
+  } else if (currentTab === 'snapshots') {
+    const snaps = lh.snapshots || lh.commits || [];
+    const rows = snaps.map(s =>
+      `<tr><td><code>${esc(s.snapshot_id ?? s.version)}</code></td><td>${esc(s.timestamp)}</td><td>${esc(s.operation || 'commit')}</td><td>${esc(s.added_data_files ?? '')} ${s.added_delete_files ? `(+${s.added_delete_files} del)` : ''}</td></tr>`
+    ).join('') || '<tr><td colspan="4">Plain Parquet directory — no lakehouse transaction log/snapshots.</td></tr>';
+    body.innerHTML = `
+      <p style="font-size:13px;color:var(--muted);margin-top:0;">Active Data Files: <strong>${lh.active_data_files ?? pq.scanned_files}</strong> &bull; Active Delete/DV Artifacts: <strong>${lh.active_delete_files ?? lh.deletion_vectors_count ?? 0}</strong> &bull; Read Amplification: <strong>${lh.read_amplification_factor ?? 1.0}x</strong></p>
+      <table><thead><tr><th>Snapshot / Version</th><th>Timestamp</th><th>Operation</th><th>Details</th></tr></thead><tbody>${rows}</tbody></table>
+    `;
+  } else if (currentTab === 'orphans') {
+    const orp = (lh.unreferenced_orphan_files || []).map(o =>
+      `<tr><td><code>${esc(o.file)}</code></td><td>${esc(o.size_human)}</td><td><span class="tag tag-bad">Unreferenced Orphan</span></td></tr>`
+    ).join('') || '<tr><td colspan="3">Zero unreferenced orphan files found.</td></tr>';
+    const hist = (lh.historical_snapshot_only_files || []).map(h =>
+      `<tr><td><code>${esc(h.file)}</code></td><td>${esc(h.size_human)}</td><td><span class="tag tag-warn">Stale / Tombstoned</span></td></tr>`
+    ).join('') || '<tr><td colspan="3">Zero stale historical/tombstoned files awaiting VACUUM.</td></tr>';
+    body.innerHTML = `
+      <h3 style="margin-top:0">Unreferenced Orphan Files</h3>
+      <table><thead><tr><th>File</th><th>Size</th><th>Status</th></tr></thead><tbody>${orp}</tbody></table>
+      <h3 style="margin-top:20px">Stale / Tombstoned Historical Files</h3>
+      <table><thead><tr><th>File</th><th>Size</th><th>Status</th></tr></thead><tbody>${hist}</tbody></table>
+    `;
+  } else if (currentTab === 'fixes') {
+    body.innerHTML = (d.remediation || []).map(r =>
+      `<div style="margin-bottom:16px;"><h3 style="margin:0 0 6px 0">${esc(r.title)}</h3><pre><code>${esc(r.code)}</code></pre></div>`
+    ).join('') || '<p>No compaction or cleanup actions required.</p>';
+  }
+}
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTab = btn.dataset.tab;
+    renderTab();
+  });
+});
+
+document.getElementById('btnScan').addEventListener('click', () => {
+  const p = document.getElementById('targetInput').value.trim();
+  if (p) runScan(p, false);
+});
+
+document.getElementById('btnSweep').addEventListener('click', () => {
+  const p = document.getElementById('targetInput').value.trim();
+  if (p) runSweep(p, false);
+});
+
+let demoRoot = null;
+document.querySelectorAll('.demo-btn').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    if (!demoMap) {
+      const r = await fetch('/api/demos', {method: 'POST'});
+      const j = await r.json();
+      demoMap = j.fixtures;
+      demoRoot = j.demo_root;
+    }
+    if (btn.id === 'btnSweepDemos') {
+      document.getElementById('targetInput').value = demoRoot;
+      runSweep(demoRoot, true);
+      return;
+    }
+    const p = demoMap[btn.dataset.demo];
+    document.getElementById('targetInput').value = p;
+    runScan(p, true);
+  });
+});
+
+document.getElementById('btnExportHtml').addEventListener('click', () => {
+  const anon = document.getElementById('anonChk').checked;
+  if (currentMode === 'sweep' && currentSweep) {
+    if (!currentSweep.pro_mode) {
+      showError('Warehouse HTML Scorecard export requires a Pro key ($59 one-time at https://lakeprobe.dev/#pricing). Click "Activate License" once you have an LP1 key.');
+      return;
+    }
+    const url = `/api/sweep-report?path=${encodeURIComponent(currentSweep.target)}&pro_demo=${currentIsDemo}&anonymous=${anon}`;
+    window.open(url, '_blank');
+    return;
+  }
+  if (!currentScan) return;
+  if (!currentScan.pro_mode) {
+    showError('HTML Executive Report export requires a Pro key ($59 one-time at https://lakeprobe.dev/#pricing). Click "Activate License" once you have an LP1 key.');
+    return;
+  }
+  const url = `/api/report?path=${encodeURIComponent(currentScan.target)}&pro_demo=${currentIsDemo}&anonymous=${anon}`;
+  window.open(url, '_blank');
+});
+
+document.getElementById('btnOpenLic').addEventListener('click', () => {
+  document.getElementById('licModal').style.display = 'flex';
+});
+document.getElementById('btnCloseLic').addEventListener('click', () => {
+  document.getElementById('licModal').style.display = 'none';
+});
+document.getElementById('btnSaveLic').addEventListener('click', async () => {
+  const token = document.getElementById('licInput').value.trim();
+  const errEl = document.getElementById('licErr');
+  errEl.textContent = '';
+  const res = await fetch('/api/license', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({token})
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    errEl.textContent = data.detail || 'Invalid license';
+    return;
+  }
+  document.getElementById('licModal').style.display = 'none';
+  await refreshStatus();
+  if (currentScan) runScan(currentScan.target, currentIsDemo);
+});
+
+refreshStatus();
+</script>
+</body>
+</html>

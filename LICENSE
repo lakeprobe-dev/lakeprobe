@@ -1,0 +1,41 @@
+LakeProbe Source-Available License v1.0
+
+Copyright (c) 2026 LakeProbe (https://lakeprobe.dev)
+
+1. Grant of Rights (Source Inspection & Free Lite)
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to:
+  (a) View, audit, and compile the Software for security review, evaluation,
+      and bug reporting;
+  (b) Run the test suite locally or in CI; and
+  (c) Use the Free Lite tier (local scans up to 25 Parquet files, `lakeprobe demo`,
+      and local `lakeprobe ui`) for personal, evaluation, or internal engineering
+      use without time limit.
+
+2. Commercial Pro Features (`LP1` Offline License Key)
+Pro features — including scans exceeding 25 files, read-only cloud object-store
+scans (`s3://`, `r2://`, `gs://`), multi-table warehouse sweeps, CI regression
+gates (`--fail-below`, `diff --fail-on-regression`), and shareable HTML executive
+reports — require a valid paid `LP1` license key purchased from
+https://lakeprobe.dev/#pricing (Solo, Team, or Org seat grants as specified at
+https://lakeprobe.dev/terms/).
+
+3. Restrictions
+You may NOT:
+  (a) Circumvent, bypass, patch out, obscure, or spoof the `LP1` Ed25519 license
+      verification or Free Lite feature limits for unauthorized Pro use;
+  (b) Redistribute, sublicense, resell, or offer the Software (in original or
+      modified form) as a standalone product, managed service, or hosted SaaS
+      without prior written permission from LakeProbe.
+
+4. Contributions
+By submitting a pull request or patch to this repository, you agree that LakeProbe
+may incorporate your contribution into the Software under this License.
+
+5. Warranty Disclaimer & Limitation of Liability
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL LAKEPROBE OR ITS
+AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
