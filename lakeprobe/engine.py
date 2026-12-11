@@ -885,7 +885,7 @@ def _inspect_ducklake(target: Path) -> tuple[dict[str, Any], list[Path], Path]:
 
         if _table_columns(conn, "ducklake_snapshot", is_sqlite):
             for sid, stime, sver in conn.execute(
-                "SELECT snapshot_id, snapshot_time, schema_version FROM ducklake_snapshot ORDER BY snapshot_id"
+                "SELECT snapshot_id, CAST(snapshot_time AS VARCHAR), schema_version FROM ducklake_snapshot ORDER BY snapshot_id"
             ).fetchall():
                 snapshots.append(
                     {"snapshot_id": sid, "timestamp": str(stime), "schema_version": sver}
